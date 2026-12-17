@@ -440,6 +440,9 @@ def _write(root: Path, rel: str, data, verb: str, append: bool = False) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         return
+    if rel in DERIVED:
+        prov.write_private(path, data)
+        return
     tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_bytes(data)
     os.replace(tmp, path)
@@ -1600,8 +1603,8 @@ VERB_FN = {"put": cmd_put, "link": cmd_link, "withdraw": cmd_withdraw, "list": c
 def main(argv=None) -> int:
     a = parser().parse_args(argv)
     root = Path(a.root).resolve()
-    configure(root)
     try:
+        configure(root)
         need((root / "KB" / "wiki").is_dir(), "%s/KB/wiki not found" % root, code=1, error="io")
         read_only = (a.verb == "list" and getattr(a, "diff", False)) or getattr(a, "dry_run", False)
         need(not read_only or not list((root / OPS).glob("*.json")), "unfinished operation: run a mutating command to recover before review")

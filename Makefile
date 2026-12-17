@@ -1,8 +1,9 @@
 # Thin wrappers. Every target is one command you can also run by hand.
-.PHONY: help init demo verify test lint status land unland sandbox
+.PHONY: help tour init demo verify test lint status land unland sandbox
 help:
 	@echo "SOTASECONDBRAIN $$(cat VERSION). Easiest start: open this folder in an AI agent tool and type WIZARD."
 	@echo ""
+	@echo "  make tour                       try sample notes without setting up a wiki"
 	@echo "  make sandbox                    try everything in a throwaway copy"
 	@echo "  make init                       set up your brain (asks your owner name)"
 	@echo "  make demo                       set up with sample pages"
@@ -14,6 +15,8 @@ help:
 	@echo "  make unland ID=... REASON=...   undo an approval"
 	@echo ""
 	@echo "  bin/kb help                     every tool command"
+tour:
+	@bin/kb tour
 init:
 	./bootstrap.sh
 demo:

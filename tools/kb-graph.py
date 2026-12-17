@@ -168,6 +168,9 @@ def article_records(root: Path, wiki: Path):
     for path in sorted(wiki.rglob("*.md")):
         if path.name == "_index.md":
             continue
+        if path.resolve() != path or not path.is_file():
+            errors.append(f"expected a regular article at {path.relative_to(root)}")
+            continue
         try:
             raw = path.read_bytes()
             text = raw.decode("utf-8", errors="replace")
@@ -269,13 +272,27 @@ def load_gazetteer(path: Path):
     return alias_map, entities
 
 
-def build(root: Path, out_dir: Path, quiet: bool = False):
-    wiki, raw_dir = root / "KB" / "wiki", root / "KB" / "RAW"
+def build(root: Path, out_dir: Path, quiet: bool = False, *, source_root=None):
+    # The root itself may have an OS alias such as /var -> /private/var.
+    if out_dir == root / "KB/output":
+        out_dir = root.resolve() / "KB/output"
+    root = root.resolve()
+    # Correction previews point at the original sources. Use the caller's known
+    # instance root directly instead of following a link from the scratch tree.
+    wiki = root / "KB/wiki"
+    raw_dir = (source_root or root).resolve() / "KB/RAW"
     if not wiki.is_dir():
         print("FATAL: %s not found" % wiki, file=sys.stderr)
         return None, ["missing wiki"]
 
+    if any(path.resolve() != path for path in (wiki, raw_dir, out_dir)):
+        return None, ["expected regular wiki, RAW and output folders"]
+    for path in (out_dir / "kb-edge-types.json", out_dir / "kb-gazetteer.json"):
+        if path.is_symlink():
+            return None, ["linked graph cache"]
     records, errors = article_records(root, wiki)
+    if errors:
+        return None, errors
     stems = {r["stem"] for r in records}
     folders = {r["folder"] for r in records}
 
@@ -283,10 +300,10 @@ def build(root: Path, out_dir: Path, quiet: bool = False):
     raw_files = sorted(p.name for p in raw_dir.glob("*.md")) if raw_dir.is_dir() else []
     raw_nodes, raw_text = {}, {}
     for name in raw_files:
-        try:
-            body = (raw_dir / name).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            body = ""
+        source = raw_dir / name
+        if source.is_symlink() or not source.is_file():
+            return None, ["expected a regular RAW source"]
+        body = source.read_text(encoding="utf-8", errors="replace")
         raw_text[name] = body
         iso, prec, where = extract_date(name, body)
         raw_nodes[name] = {"name": name, "cited_by": [], "date": iso, "precision": prec,
@@ -504,17 +521,25 @@ def main(argv):
         return check(root, out_dir)
 
     graph, errors = build(root, out_dir, quiet=args.json)
-    if graph is None:
+    if graph is None or errors:
+        print("graph: " + "; ".join(errors), file=sys.stderr)
+        return 1
+    rows = ["%s %s" % (item["path"], item["content_hash"]) for item in graph["manifest"]]
+    if hashlib.sha256("\n".join(rows).encode()).hexdigest() != graph["inputs_hash"]:
+        print("graph: wiki changed while building. Run bin/kb index again", file=sys.stderr)
         return 1
     if args.json:
         print(json.dumps(graph, ensure_ascii=False, indent=1))
         return 0
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / "kb-graph.json"
-    target.write_text(json.dumps(graph, ensure_ascii=False, indent=1), encoding="utf-8")
+    _prov().write_private(target, json.dumps(graph, ensure_ascii=False, indent=1))
     print("graph:    %s (%dKB)" % (target, target.stat().st_size // 1024))
-    return 1 if errors else 0
+    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except (OSError, ValueError) as exc:
+        sys.exit(f"graph: {exc}")

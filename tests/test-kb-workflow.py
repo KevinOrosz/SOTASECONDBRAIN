@@ -14,6 +14,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import kb_testkit
+sys.path.insert(0, str(ROOT / "scripts"))
+import sandbox
 
 
 def load(name):
@@ -235,7 +237,7 @@ class Workflow(unittest.TestCase):
 
     def test_bootstrap_preserves_existing_policy_and_discovers_souls(self):
         package = self.base / 'fresh'
-        shutil.copytree(ROOT, package, ignore=shutil.ignore_patterns('.git','KB','evals','__pycache__'))
+        sandbox.prepare(ROOT, package)
         cmd = ['bash', str(package / 'bootstrap.sh'), '--owner', 'tester', '--no-verify']
         subprocess.run(cmd, check=True, capture_output=True)
         config = package / 'KB/kb.json'; seeds = package / 'evals/regressions.jsonl'

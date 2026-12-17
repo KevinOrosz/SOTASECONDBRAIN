@@ -2,7 +2,17 @@
 
 Status: Released in 0.3.0 (2026-11-11). Builds on 0.2.1 and the recovery, evaluation and provenance hardening already on main. No hosted service, model API, embedding dependency or scheduled job is introduced.
 
-## What changes
+## Ink Tide changes for existing installations
+
+Run `bin/kb tour` to preview the new [passage lookup and citation check](ANSWER-CITATIONS.md#find-a-line-to-cite). It uses sample pages in temporary storage and requires no initialized instance. In an existing wiki, `bin/kb passages "your question"` is read-only. Existing query and receipt formats still work.
+
+Run `bin/kb index` to regenerate the local search page. With `--root /path/to/instance` both the index and graph now rebuild in the selected folder. Keep regular files under the wiki and RAW roots for graph builds. Custom dashboard paths must end in `.html` or `.htm` and point inside the instance. Use a regular file outside the wiki, RAW, inbox, tools, scripts and Git metadata. Symlinks and files with multiple hard links are refused. The default remains `KB/output/kb-search.html`. A generated page can contain private excerpts, so keep it outside any published directory.
+
+Bootstrap keeps existing settings. Omit `--owner` when rerunning setup to keep your registered id. If the wiki is empty but has prior approval history, restore from a [backup](BACKUPS.md) first. If sample data would replace a source, use `make sandbox` for a separate demo. Setup no longer initializes Git, stages files or creates an initial commit in downloaded folders. Keep existing Git history for legacy undo.
+
+`make sandbox` builds a private playground from the local application files and sample data. This works in both clones and source archives. It skips instance folders, personal files at the package root and Git history. It runs the full verification suite once and prints the playground path. For a specific parent directory, run `scripts/sandbox.sh /path/to/parent`. The new `repo` subfolder must be outside the source package and must not exist yet.
+
+## Changes in 0.3.0
 
 | Surface | Before | Now |
 |---|---|---|
@@ -95,7 +105,7 @@ New lands already use `_objects/` for undo, including pages that existed before 
 
 ## Maintainer checks
 
-Run `make test`, `make verify`, and `make sandbox` from the candidate commit. CI repeats the checks on Linux and macOS with Python 3.9 and 3.12. The legacy Ubuntu/Python 3.9 check uses Ubuntu 24.04, which has an official Actions Python build. Pin action updates to verified official commits and review them; this follows [GitHub's secure-use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
+Run `make test`, `make verify`, and `make sandbox` from the candidate commit. CI repeats the checks on Linux and macOS with the Python versions listed in [the CI workflow](../.github/workflows/ci.yml). The legacy Ubuntu/Python 3.9 check uses Ubuntu 24.04, which has an official Actions Python build. Pin action updates to verified official commits and review them; this follows [GitHub's secure-use guidance](https://docs.github.com/en/actions/reference/security/secure-use).
 
 This source change does not alter branch protection, enable automatic dependency-update jobs, publish a release, or claim a comparative performance benchmark. Maintainers should require green CI and review before merging.
 

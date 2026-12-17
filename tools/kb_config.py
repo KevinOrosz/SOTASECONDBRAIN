@@ -35,6 +35,8 @@ def load(root: Path) -> dict:
     p = Path(root) / CONFIG
     if p.is_file():
         data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("KB/kb.json must be a JSON object")
         cfg.update({k: v for k, v in data.items() if k in cfg})
     if cfg["answer_policy"] not in ("warn", "require-fresh"):
         raise ValueError("answer_policy must be warn or require-fresh")
@@ -43,6 +45,22 @@ def load(root: Path) -> dict:
 
 def rel(root: Path, key: str) -> str:
     """Root-relative path string for a path key."""
+    if key == "dashboard":
+        value = load(root)[key]
+        if not isinstance(value, str):
+            raise ValueError("dashboard must be an instance-relative HTML path")
+        name = Path(value)
+        base = Path(root).resolve()
+        dest = base / name
+        parts = tuple(part.casefold() for part in name.parts)
+        protected = (".git" in parts or parts[:1] in {("tools",), ("scripts",)}
+                     or parts[:2] in {("kb", "wiki"), ("kb", "raw"), ("kb", "inbox")})
+        if (name.is_absolute() or ".." in parts or name.suffix.lower() not in {".htm", ".html"}
+                or protected or dest.resolve() != dest
+                or (dest.exists() and (not dest.is_file() or dest.stat().st_nlink != 1))):
+            raise ValueError("dashboard must be a regular HTML file inside this instance, "
+                             "outside tools, scripts, source, wiki, inbox and Git folders")
+        return name.as_posix()
     try:
         return str(load(root)[key])
     except ValueError:
