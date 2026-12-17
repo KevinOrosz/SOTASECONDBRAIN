@@ -6,13 +6,14 @@ cd "$HERE"
 T="$HERE/tools"
 cmd="${1:-help}"; [ $# -gt 0 ] && shift
 case "$cmd" in
+  passages|tour) exec python3 -B "$T/kb-passages.py" "$cmd" "$@" ;;
   mcp)      exec python3 "$T/kb-mcp.py" "$@" ;;
   benchmark) exec python3 "$T/kb-benchmark.py" "$@" ;;
   lint)     exec python3 "$T/kb-lint.py" "$@" ;;
   write)    exec python3 "$T/kb-write.py" "$@" ;;
   correct)  exec python3 "$T/kb-correct.py" "$@" ;;
   eval)     exec python3 "$T/kb-eval.py" "$@" ;;
-  index)    python3 "$T/kb-index.py" "$@" && exec python3 "$T/kb-graph.py" ;;
+  index)    python3 "$T/kb-index.py" "$@" && exec python3 "$T/kb-graph.py" "$@" ;;
   graph)    exec python3 "$T/kb-graph.py" "$@" ;;
   query)    if [ "${1:-}" = "--keyword" ]; then shift; exec python3 "$T/kb-query.py" "$@"; fi
             exec python3 "$T/kb-graph-query.py" search "$@" ;;
@@ -33,6 +34,8 @@ case "$cmd" in
   help|-h|--help)
     cat <<'TXT'
 usage: bin/kb <command> [args]
+  tour      try a question and verify the citation in a temporary demo
+  passages  quote approved lines with exact citations (--json or --receipt)
   lint      check every wiki page header (kb-lint)        index   rebuild search index + graph
   write     inbox proposals, land, unland (kb-write)       graph   rebuild or --check the graph
   eval      retrieval eval / --regressions FILE            query   hybrid search (--keyword for legacy scorer)

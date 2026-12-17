@@ -709,7 +709,7 @@ def overlay(root: Path, dest: Path, patch=None, postimages=None) -> Path:
     (dest / "KB" / "output").mkdir(parents=True, exist_ok=True)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         need(_load("kb-index.py").build(dest) == 0, "overlay kb-index build failed")
-        graph, errors = _load("kb-graph.py").build(dest, dest / "KB" / "output", quiet=True)
+        graph, errors = _load("kb-graph.py").build(dest, dest / "KB" / "output", quiet=True, source_root=root)
     need(graph is not None and not errors, "overlay kb-graph build failed: %s" % errors)
     (dest / "KB" / "output" / "kb-graph.json").write_text(json.dumps(graph, ensure_ascii=False, indent=1),
                                                          encoding="utf-8")

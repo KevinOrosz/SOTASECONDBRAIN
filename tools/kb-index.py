@@ -11,6 +11,7 @@ Writes: KB/output/kb-index.json       — full machine-readable article index
 Stdlib only. Regenerate any time the KB changes. Built 2026-06-09 (upgrade Rank 5).
 """
 import argparse
+import base64
 import hashlib
 import json
 import re
@@ -69,28 +70,40 @@ def parse_article(path: Path, root: Path = ROOT, raw=None) -> dict:
 
 
 def build(root: Path = ROOT) -> int:
-    WIKI, OUT, DASH = paths(root)
-    if not WIKI.is_dir():
-        print(f"FATAL: {WIKI} not found", file=sys.stderr)
+    root = root.resolve()
+    try:
+        return _build(root)
+    except (OSError, ValueError) as exc:
+        print(f"index: {exc}", file=sys.stderr)
         return 1
-    articles, errors = [], []
+
+
+def _build(root: Path) -> int:
+    WIKI, OUT, DASH = paths(root)
+    if not WIKI.is_dir() or WIKI.resolve() != WIKI or OUT.resolve() != OUT:
+        raise ValueError("use regular KB/wiki and KB/output folders inside your instance")
+    articles = []
     for p in sorted(WIKI.rglob("*.md")):
         if p.name == "_index.md":
             continue
-        try:
-            articles.append(parse_article(p, root))
-        except Exception as e:  # noqa: BLE001 — report, never crash the run
-            errors.append(f"{p}: {e}")
+        if p.resolve() != p or not p.is_file():
+            raise ValueError(f"expected a regular article at {p.relative_to(root)}")
+        articles.append(parse_article(p, root))
 
-    OUT.mkdir(parents=True, exist_ok=True)
+    # Hash the bytes we parsed. Do not stamp stale rows with a newer wiki's hash.
+    rows = ["%s %s" % (Path(a["path"]).as_posix(), a["content_hash"]) for a in articles]
+    snapshot = hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()
+    if snapshot != prov.inputs_hash(root):
+        raise ValueError("wiki changed while indexing. Run bin/kb index again")
     index = {
         "generated": __import__("datetime").date.today().isoformat(),
-        "inputs_hash": prov.inputs_hash(root),
+        "inputs_hash": snapshot,
         "article_count": len(articles),
         "categories": sorted({a["category"] for a in articles}),
         "articles": articles,
     }
-    (OUT / "kb-index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+    page = dashboard_html(index, kb_config.load(root)["title"])
+    prov.write_private(OUT / "kb-index.json", json.dumps(index, ensure_ascii=False, indent=1))
 
     seeds = [
         {
@@ -103,7 +116,7 @@ def build(root: Path = ROOT) -> int:
         for a in articles
         if a["claim"]
     ]
-    (OUT / "content-seeds.json").write_text(
+    prov.write_private(OUT / "content-seeds.json",
         json.dumps(
             {
                 "generated": index["generated"],
@@ -116,145 +129,34 @@ def build(root: Path = ROOT) -> int:
             ensure_ascii=False,
             indent=1,
         ),
-        encoding="utf-8",
     )
-
-    DASH.parent.mkdir(parents=True, exist_ok=True)
-    DASH.write_text(dashboard_html(index, kb_config.load(root).get("title", "Knowledge Base")), encoding="utf-8")
-
-    print(f"parsed:   {len(articles)} articles, {len(errors)} errors")
-    for e in errors:
-        print(f"  ERROR {e}")
+    prov.write_private(DASH, page)
+    print(f"parsed:   {len(articles)} articles, 0 errors")
     print(f"index:    {OUT / 'kb-index.json'}  ({(OUT / 'kb-index.json').stat().st_size // 1024}KB)")
     print(f"seeds:    {len(seeds)} -> {OUT / 'content-seeds.json'}")
     print(f"dashboard:{DASH}")
-    return 0 if not errors else 1
+    return 0
 
 
 def dashboard_html(index: dict, title: str = "Knowledge Base") -> str:
-    data = json.dumps(
-        [
-            {k: a[k] for k in ("stem", "category", "path", "title", "claim", "updated", "sources", "links", "words")}
-            for a in index["articles"]
-        ],
-        ensure_ascii=False,
-    ).replace("<", "\\u003c")
-    cats = json.dumps(index["categories"]).replace("<", "\\u003c")
-    return (
-        """<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<!-- inputs_hash: """ + index["inputs_hash"] + """ -->
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>KB Search — """ + str(index["article_count"]) + """ articles</title>
-<style>
-  :root{--ink:#0d0b07;--panel:#161208;--gold:#c9a14d;--gold-dim:#8a6f37;--text:#e8e0cf;--mut:#9a8f78}
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{background:var(--ink);color:var(--text);font:15px/1.55 Georgia,'Times New Roman',serif;min-height:100vh}
-  header{padding:28px 24px 14px;border-bottom:1px solid #2a2310}
-  h1{font-size:21px;color:var(--gold);font-weight:normal;letter-spacing:.06em}
-  h1 small{color:var(--mut);font-size:13px;letter-spacing:0}
-  .bar{display:flex;gap:10px;padding:14px 24px;flex-wrap:wrap;align-items:center}
-  #q{flex:1;min-width:220px;background:var(--panel);border:1px solid var(--gold-dim);color:var(--text);
-     padding:10px 14px;font:inherit;border-radius:3px;outline:none}
-  #q:focus{border-color:var(--gold)}
-  .chip{background:none;border:1px solid #3a3015;color:var(--mut);padding:5px 11px;border-radius:14px;
-        font:13px Georgia,serif;cursor:pointer}
-  .chip.on{border-color:var(--gold);color:var(--gold)}
-  main{display:grid;grid-template-columns:minmax(300px,460px) 1fr;gap:0;min-height:60vh}
-  #list{border-right:1px solid #2a2310;max-height:78vh;overflow-y:auto}
-  .row{padding:11px 18px;border-bottom:1px solid #1d1709;cursor:pointer}
-  .row:hover,.row.sel{background:var(--panel)}
-  .row .t{color:var(--gold)}
-  .row .c{font-size:12px;color:var(--mut);letter-spacing:.05em}
-  #detail{padding:24px 30px;max-height:78vh;overflow-y:auto}
-  #detail h2{color:var(--gold);font-weight:normal;font-size:19px;margin-bottom:4px}
-  .meta{font-size:12.5px;color:var(--mut);margin-bottom:14px}
-  .claim{border-left:2px solid var(--gold);padding:10px 16px;background:var(--panel);margin:12px 0;font-style:italic}
-  .sec{margin-top:14px;font-size:13px;color:var(--mut)}
-  .sec b{color:var(--text);font-weight:normal}
-  .src{font-size:12.5px;color:var(--gold-dim);word-break:break-all}
-  .lnk{display:inline-block;margin:2px 6px 2px 0;font-size:12.5px;color:var(--gold-dim);
-       border:1px solid #2a2310;padding:1px 8px;border-radius:10px;cursor:pointer}
-  .lnk:hover{color:var(--gold);border-color:var(--gold-dim)}
-  #count{color:var(--mut);font-size:13px;padding:0 24px 8px}
-  .empty{color:var(--mut);padding:40px;text-align:center;font-style:italic}
-  @media(max-width:760px){main{grid-template-columns:1fr}#list{max-height:38vh}}
-</style></head><body>
-<header><h1>""" + html.escape(title.upper()) + """ — SEARCH <small>· """ + str(index["article_count"]) + """ articles · generated """ + index["generated"] + """ · read-only</small></h1></header>
-<div class="bar"><input id="q" type="search" placeholder="search title, claim, category, slug — space = AND" autofocus>
-<div id="chips"></div></div>
-<div id="count"></div>
-<main><div id="list"></div><div id="detail"><div class="empty">Select an article — or just start typing.</div></div></main>
-<script>
-const DATA=""" + data + """;
-const CATS=""" + cats + """;
-let activeCat=null,sel=null;
-const $=id=>document.getElementById(id);
-const norm=s=>(s||'').toLowerCase();
-function hay(a){return norm(a.title+' '+a.claim+' '+a.category+' '+a.stem+' '+(a.links||[]).join(' '))}
-function match(a,q){if(activeCat&&a.category!==activeCat)return false;
-  if(!q)return true;const h=hay(a);return q.split(/\\s+/).every(t=>h.includes(t))}
-function element(tag, className, value) {
-  const node=document.createElement(tag);
-  if(className) node.className=className;
-  if(value!=null) node.textContent=value;
-  return node;
-}
-function render(){
-  const hits=DATA.filter(a=>match(a,$('q').value.trim()));
-  $('count').textContent=hits.length+' of '+DATA.length+(activeCat?' · '+activeCat:'');
-  const list=$('list');
-  list.replaceChildren();
-  for(const a of hits.slice(0,400)){
-    const row=element('div',sel===a.stem?'row sel':'row');
-    row.dataset.s=a.stem;
-    row.append(element('div','t',a.title),element('div','c',a.category+' · '+a.words+'w'));
-    list.append(row);
-  }
-  if(!hits.length) list.append(element('div','empty','No hits. Loosen the query.'));
-}
-function show(stem){
-  const a=DATA.find(x=>x.stem===stem);
-  if(!a) return;
-  sel=stem;
-  const detail=$('detail');
-  const meta=element('div','meta',a.category+' · updated '+(a.updated||'?')+' · '+a.words+' words · ');
-  meta.append(element('span','src',a.path));
-  detail.replaceChildren(element('h2','',a.title),meta);
-  if(a.claim) detail.append(element('div','claim',a.claim));
-  if(a.sources.length){
-    const section=element('div','sec');
-    section.append(element('b','','Sources:'));
-    for(const source of a.sources) section.append(element('br'),element('span','src',source));
-    detail.append(section);
-  }
-  if(a.links.length){
-    const section=element('div','sec');
-    section.append(element('b','','Connections:'),element('br'));
-    for(const link of a.links){
-      const item=element('span','lnk',link);
-      item.dataset.l=link;
-      section.append(item);
+    """Render once. User data cannot introduce new placeholders or executable markup."""
+    tools = Path(__file__).resolve().parent
+    template = (tools / "kb-search.html").read_text(encoding="utf-8")
+    script = template.split("<script>", 1)[1].split("</script>", 1)[0]
+    keys = ("stem", "category", "path", "title", "claim", "updated", "sources", "links", "words")
+    rows = [{k: a[k] for k in keys} for a in index["articles"]]
+    payload = json.dumps({"articles": rows, "categories": index["categories"]}, ensure_ascii=False)
+    if not re.fullmatch("[0-9a-f]{64}", index["inputs_hash"]):
+        raise ValueError("invalid index fingerprint")
+    parts = {
+        "HASH": index["inputs_hash"],
+        "TITLE": html.escape(str(title)),
+        "DATE": html.escape(str(index["generated"])),
+        "ICON": base64.b64encode((tools / "ko-192.png").read_bytes()).decode("ascii"),
+        "INDEX": payload.replace("<", "\\u003c"),
+        "SCRIPT_HASH": base64.b64encode(hashlib.sha256(script.encode()).digest()).decode("ascii"),
     }
-    detail.append(section);
-  }
-  render();
-}
-for(const category of CATS){
-  const chip=element('button','chip',category);
-  chip.dataset.c=category;
-  $('chips').append(chip);
-}
-document.addEventListener('click',e=>{
-  const r=e.target.closest('.row');if(r){show(r.dataset.s);return}
-  const ch=e.target.closest('.chip');if(ch){activeCat=activeCat===ch.dataset.c?null:ch.dataset.c;
-    document.querySelectorAll('.chip').forEach(x=>x.classList.toggle('on',x.dataset.c===activeCat));render();return}
-  const lk=e.target.closest('.lnk');if(lk){const t=lk.dataset.l.split('/').pop();
-    const hit=DATA.find(x=>x.stem===t||x.stem===t.replace(/\\.md$/,''));if(hit)show(hit.stem);}});
-$('q').addEventListener('input',render);
-render();
-</script></body></html>"""
-    )
+    return re.sub(r"@@([A-Z_]+)@@", lambda m: parts[m.group(1)], template)
 
 
 if __name__ == "__main__":

@@ -9,3 +9,6 @@ __pycache__/
 *.kbbackup.zip
 *.zip
 .kb-backup-*/
+
+# Citation receipts can contain questions and verbatim excerpts.
+*.answer.json

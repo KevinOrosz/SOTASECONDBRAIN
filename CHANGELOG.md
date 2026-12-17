@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Try a disposable library with `bin/kb tour`. Get exact approved lines with `bin/kb passages` and `kb_passages` over MCP. Save a private receipt with `--receipt`.
+- Browse the new offline Ink Tide search screen with category filters, backlinks, keyboard navigation and access to results beyond the first 400.
+- Keep existing sources on setup, isolate sample workspaces and replace derived files with private snapshots. Rebuild the index and graph under the same selected root.
+- Check the public Git index for private instance data and add Python 3.15 coverage. See [upgrade notes](docs/UPGRADING.md) for path restrictions and setup behavior.
+
 - Restrict correction and replay cleanup to directories created for the current local instance. Start a fresh replay when migrating from an older installation.
 - Verify approval hashes for MCP reads and search. Derive hybrid search results from canonical article bytes and render dashboard metadata as text.
 - Pass approval arguments separately from shell code. Public bug reports ask for redacted results. Recommend a maintained Python for new installations.

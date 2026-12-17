@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provenance and derived-output integrity (hardening PR3). Read-only, stdlib only, no model calls.
+"""Provenance and derived-output integrity (hardening PR3). Read-only CLI, stdlib only, no model calls.
 
 Usage:  python3 tools/kb-provenance.py --check [--root R] [--json]
 Exit:   0 PASS · 2 WARN only · 1 any FAIL (the same contract as kb-graph --check and brain-doctor).
@@ -16,6 +16,8 @@ Every WARN and FAIL names the exact fix command.
 import argparse
 import hashlib
 import json
+import os
+import tempfile
 import re
 import sys
 from pathlib import Path
@@ -27,6 +29,19 @@ REBUILD = "bin/kb index"
 RAW_LINK_RE = re.compile(r"\[\[(RAW/[^\]|#]+)")
 SOURCES_RE = re.compile(r"^\*\*Sources:\*\*(.*)$", re.M)
 DASH_RE = re.compile(r"<!-- inputs_hash: ([0-9a-f]{64}) -->")
+
+
+def write_private(target: Path, body):
+    """Replace each derived file as one private snapshot. Never truncate a linked file."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        path = Path(tmp.name)
+        try:
+            tmp.write(body.encode("utf-8") if isinstance(body, str) else body)
+            tmp.close()
+            os.replace(path, target)
+        finally:
+            path.unlink(missing_ok=True)
 
 
 def sha(data: bytes) -> str:

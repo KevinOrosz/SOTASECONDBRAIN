@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# Throwaway playground: copy this package to a temp folder, set up the demo there, run every check.
-# Your real folder is never touched. Delete the sandbox any time with: rm -rf <printed path>
+# A persistent sample instance, isolated from personal notes and repository history.
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "$#" -gt 1 ]; then echo "usage: scripts/sandbox.sh [parent-folder]" >&2; exit 2; fi
 DEST="${1:-$(mktemp -d "${TMPDIR:-/tmp}/kb-sandbox.XXXXXX")}"
-git clone -q "$SRC" "$DEST/repo" 2>/dev/null || cp -R "$SRC" "$DEST/repo"
+python3 -B "$SRC/scripts/sandbox.py" "$DEST/repo"
 cd "$DEST/repo"
-rm -rf KB evals agents
-./bootstrap.sh --owner sandbox --demo >/dev/null
-echo "== verify";  make -s verify | tail -1
-echo "== tests";   make -s test | grep -c '^PASS' | xargs -I{} echo "{} suites PASS"
-cat <<MSG
-
-Sandbox ready: $DEST/repo
-  cd "$DEST/repo"
-  Then follow QUICKSTART.md from step 4 (owner id is "sandbox").
-  Throw it away:  rm -rf "$DEST"
-MSG
+printf 'Preparing sample in %q\n' "$PWD"
+./bootstrap.sh --owner sandbox --demo --no-verify
+# verify includes every test suite, with the correction loop last.
+make -s verify
+printf '\nSandbox ready. Your sample owner id is sandbox.\n  cd %q\n' "$PWD"
+printf '%s\n' '  bin/kb passages "How often should I turn the compost pile?"' \
+  '  Open KB/output/kb-search.html in a browser to explore your sample notes.' \
+  '  The playground stays here until you discard this repo folder.'
