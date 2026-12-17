@@ -4,17 +4,41 @@ import hashlib
 import io
 import json
 from pathlib import Path
-import re
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout, redirect_stderr
+from html.parser import HTMLParser
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import kb_testkit
 
 index = kb_testkit.load("kb-index.py")
+
+
+class ScriptBlocks(HTMLParser):
+    """Read the actual script elements, including mixed-case tags and attributes."""
+
+    def __init__(self, page):
+        super().__init__()
+        self.blocks = []
+        self.in_script = False
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "script":
+            self.blocks.append((dict(attrs), []))
+            self.in_script = True
+
+    def handle_data(self, data):
+        if self.in_script:
+            self.blocks[-1][1].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "script":
+            self.in_script = False
 
 
 class SnapshotTests(unittest.TestCase):
@@ -39,17 +63,29 @@ class SnapshotTests(unittest.TestCase):
         self.assertIn("Plan &lt;A&gt; &amp; @@INDEX@@", page)
         self.assertNotIn("<tags>", page)
         self.assertIn("default-src 'none'", page)
-        script = re.findall(r"<script>(.*?)</script>", page, re.S)
-        self.assertEqual(len(script), 1)
-        digest = base64.b64encode(hashlib.sha256(script[0].encode()).digest()).decode()
+        _, script = self.scripts(page)
+        digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
         self.assertIn("script-src 'sha256-" + digest + "'", page)
         self.assertNotRegex(page, r"(?:src|href)=.https?:")
         self.assertNotIn("innerHTML", page)
         rows = self.payload(page)
         self.assertEqual(rows[0]["claim"], "One & two <tags> @@TITLE@@")
 
+    def scripts(self, page):
+        blocks = ScriptBlocks(page).blocks
+        self.assertEqual([attrs for attrs, _ in blocks],
+                         [{"type": "application/json", "id": "index"}, {}])
+        return ["".join(parts) for _, parts in blocks]
+
     def payload(self, page):
-        return json.loads(page.split('id="index">', 1)[1].split('</script>', 1)[0])['articles']
+        data, _ = self.scripts(page)
+        return json.loads(data)['articles']
+
+    def test_extra_mixed_case_script_is_detected(self):
+        self.build()
+        page = (self.out / "kb-search.html").read_text(encoding="utf-8")
+        with self.assertRaises(AssertionError):
+            self.scripts(page + '<ScRiPt defer></ScRiPt>')
 
     def test_paths_disambiguate_same_filename_in_different_categories(self):
         other = self.page.parents[1] / "music/notes.md"
